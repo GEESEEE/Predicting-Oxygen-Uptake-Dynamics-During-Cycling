@@ -2,7 +2,8 @@
 
 Analysis code for:
 
-> <Authors>. <Title>. <Journal>, <year>. doi:<paper DOI>
+> den Broeder G, Jansen L, Verano Merino M, Briassouli A, Postma DBW, Goulding RP. Predicting oxygen uptake dynamics
+> during cycling using artificial intelligence: power versus wearable signals. Manuscript in preparation.
 
 Second-by-second pulmonary oxygen uptake (V̇O₂) is estimated from wearable and ergometer signals (work rate, heart
 rate, Tymewear ventilation and breathing rate, NIRS, anthropometrics) with a temporal convolutional network (TCN).
@@ -29,8 +30,11 @@ protocols) and cohort 2 (13 participants, Ramp, PRBS, Interval and Step). In the
 
 ## Data availability
 
-The participant data are not public. <Data availability statement: e.g. available from the corresponding author on
-reasonable request, subject to the ethics approval.> The code expects them under `data/raw/`:
+The participant data are pseudonymised but not public. They are available from the corresponding or first authors on
+reasonable request, within the ethics approvals of the two cohorts: the Natural Sciences & Engineering Sciences
+ethics committee of the University of Twente (request 240302; cohort 1) and the Scientific and Ethical Review Board
+of the Faculty of Behavioural and Movement Sciences, Vrije Universiteit Amsterdam (VCWE-2026-113; cohort 2). The code
+expects the data under `data/raw/`:
 
 ```
 data/raw/Gies/P1/{Ramp,Easy,Medium,Hard}/ + Fitdays-P1.csv
