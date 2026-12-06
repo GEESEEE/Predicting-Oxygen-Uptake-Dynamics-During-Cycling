@@ -79,7 +79,7 @@ pytest
 
 ## Citation
 
-If you use this code, please cite the paper above and the archived release: <Zenodo DOI>.
+If you use this code, please cite the paper above and the archived code: [doi:10.5281/zenodo.24904347](https://doi.org/10.5281/zenodo.24904347) (all versions).
 
 ## License
 
