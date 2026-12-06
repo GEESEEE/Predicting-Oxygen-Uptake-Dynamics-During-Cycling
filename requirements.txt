@@ -1,0 +1,22 @@
+# Pipeline (`pipeline/`, plus `inventory/` for loading raw data).
+# Pinned from the project venv's `pip freeze` (Windows, Python 3.11.0, Intel Arc B580), 9 Oct 2026.
+#
+# torch: Intel Arc (B580) XPU wheel from the XPU index:
+#   pip install torch==2.14.1+xpu --index-url https://download.pytorch.org/whl/xpu
+# CUDA laptop (A500): install the CUDA wheel of the same torch version instead, from
+#   https://download.pytorch.org/whl/<cuda tag>   (tag as listed on pytorch.org for that version)
+# and keep everything below unchanged.
+--extra-index-url https://download.pytorch.org/whl/xpu
+torch==2.14.1+xpu
+numpy==2.4.6
+pandas==3.0.6
+pyarrow==25.0.1
+# raw-data loading through inventory/ (CPET/NIRS .xlsx, Fitdays old-format .xls); plots (imported by main.py)
+openpyxl==3.1.5
+xlrd==2.0.2
+matplotlib==3.11.2
+# evaluation and the legacy-comparison tests (src2_training_ready/analysis.py imports statsmodels, scipy)
+pingouin==0.7.0
+scipy==1.17.1
+statsmodels==0.15.0
+pytest==9.1.1
