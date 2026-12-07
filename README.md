@@ -2,7 +2,7 @@
 
 Analysis code for:
 
-> den Broeder G, Jansen L, Verano Merino M, Briassouli A, Postma DBW, Goulding RP. Predicting oxygen uptake dynamics
+> den Broeder G, Jansen L, Verano Merino M, Postma DBW, Briassouli A, Goulding RP. Predicting oxygen uptake dynamics
 > during cycling using artificial intelligence: power versus wearable signals. Manuscript in preparation.
 
 Second-by-second pulmonary oxygen uptake (V̇O₂) is estimated from wearable and ergometer signals (work rate, heart

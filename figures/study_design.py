@@ -5,9 +5,11 @@ Panel A reads the ideal work rate from the processed cache that `A1_pooled` trai
 rebuilt. Relative intensity = WR / GET power below GET and 1 + (WR - GET) / (peak - GET) above it, so GET = 1 and
 peak power = 2 on every panel. GET power is the protocol GET (`inventory/reference/get_power.csv`), the value the
 xml loads were set from, so GET-level loads land on 1 exactly (the unrounded sheet value differs by ≤ 1 W); peak power
-comes from `figures.table1`. On that piecewise scale a linear ramp bends at GET, so the ramp's exercise phase is drawn
-as one straight line from its onset level to its end level: schematic, so the time at
-which it crosses GET is not exact. `is_ramp_straight=False` keeps the bend and writes `*_v2` files.
+comes from `figures.table1`. On that piecewise scale a linear ramp bends at GET, so by default (`ramp="linear"`) the
+Ramp row is drawn on a scale linear in watts instead (0 W = 0, peak = 2, same ticks in both columns, no GET tick), with
+GET marked as a dot on the ramp line: straight, and GET at the right time. Older versions: `ramp="straight"` (`*_v1`
+files) draws the ramp on the piecewise scale as one straight line from its onset to its end level, so the time at
+which it crosses GET is not exact; `ramp="bent"` (`*_v2` files) keeps the bend.
 Panel B is a schematic of the Aim 1 and Aim 2 analyses as flow rows ("training data → test data"), with one flow
 per left-out condition in 2a and 2b.
 
@@ -37,7 +39,14 @@ from pipeline.train import RUNS_ROOT
 
 FIGURE_NAME = "study_design"
 PROFILES_FIGURE_NAME, STRUCTURE_FIGURE_NAME = "study_design_profiles", "study_design_structure"
-BENT_RAMP_SUFFIX = "_v2"  # a version that keeps the ramp's bend at GET
+LINEAR_RAMP, STRAIGHT_RAMP, BENT_RAMP = "linear", "straight", "bent"
+RAMP_SUFFIXES = {  # file-name suffix per ramp drawing; see the module docstring
+    LINEAR_RAMP: "",  # Ramp row watt-linear, GET as a dot on the line
+    STRAIGHT_RAMP: "_v1",  # piecewise scale, ramp redrawn straight
+    BENT_RAMP: "_v2",  # piecewise scale, ramp bends at GET
+}
+GET_MARKER_SIZE_PT = 3
+GET_LABEL_OFFSET_PT = (-2, 2)
 EXAMPLE_PARTICIPANTS = {"Gies": "G01", "Lucas": "L01"}
 PROTOCOLS = {"Gies": ("Ramp", "Easy", "Medium", "Hard"), "Lucas": ("Ramp", "PRBS", "Interval", "Step")}
 PROTOCOL_NOTES = {
@@ -151,6 +160,13 @@ def relative_intensity(wr_w: np.ndarray, get_w: float, peak_w: float) -> np.ndar
     return np.where(wr_w <= get_w, wr_w / get_w, GET_LEVEL + (wr_w - get_w) / (peak_w - get_w))
 
 
+def linear_intensity(wr_w: np.ndarray, get_w: float, peak_w: float) -> tuple[np.ndarray, float]:
+    """Scale linear in watts with 0 W = 0 and peak power = 2; returns the levels and where GET falls on it."""
+    if not 0 < get_w < peak_w:
+        raise ValueError(f"need 0 < GET ({get_w} W) < peak power ({peak_w} W)")
+    return PEAK_LEVEL * wr_w / peak_w, PEAK_LEVEL * get_w / peak_w
+
+
 def straight_ramp(t_s: np.ndarray, relative: np.ndarray, phase_code: np.ndarray) -> np.ndarray:
     """The exercise phase redrawn as one line from its first to its last relative level (rest, warm-up kept)."""
     exercise = np.flatnonzero(phase_code == EXERCISE)
@@ -176,13 +192,16 @@ def _phase_span(visit: pd.DataFrame, phase_code: int) -> tuple[float, float]:
     return float(seconds.min()), float(seconds.max()) + 1
 
 
-def _profile_axes(ax: Axes, visit: pd.DataFrame, protocol: str, color: str, is_band_labelled: bool) -> None:
+def _profile_axes(ax: Axes, visit: pd.DataFrame, protocol: str, color: str, is_band_labelled: bool,
+                  get_level: float | None = GET_LEVEL) -> None:
+    """`get_level=None`: no GET gridline or tick (the v3 Ramp row, whose GET is marked on the line instead)."""
     for phase_code in (REST, WARMUP):
         start, stop = _phase_span(visit, phase_code)
         ax.axvspan(start, stop, color=BAND, linewidth=0, zorder=0)
     if is_band_labelled:  # the 2-min rest band is too narrow for its own label
         ax.text(BAND_LABEL_X_S, RELATIVE_MAX * 0.97, "rest, warm-up", ha="left", va="top", color=INK_3)
-    for level in (GET_LEVEL, PEAK_LEVEL):
+    levels = (PEAK_LEVEL,) if get_level is None else (get_level, PEAK_LEVEL)
+    for level in levels:
         ax.axhline(level, color=GRID, linewidth=0.5, zorder=0)
     t, rel = visit["t_s"].to_numpy(), visit["relative"].to_numpy()
     ax.fill_between(t, rel, step="post", color=color, alpha=PROFILE_FILL_ALPHA, linewidth=0)
@@ -193,12 +212,18 @@ def _profile_axes(ax: Axes, visit: pd.DataFrame, protocol: str, color: str, is_b
     ax.set_xlim(0, TIME_MAX_S)
     ax.set_ylim(0, RELATIVE_MAX)
     ax.set_xticks([m * 60 for m in TIME_TICKS_MIN], [str(m) for m in TIME_TICKS_MIN])
-    ax.set_yticks([0, GET_LEVEL, PEAK_LEVEL], ["0 W", "GET", "peak"])
+    if get_level is None:
+        ax.set_yticks([0, PEAK_LEVEL], ["0 W", "peak"])
+    else:
+        ax.set_yticks([0, get_level, PEAK_LEVEL], ["0 W", "GET", "peak"])
     ax.spines[["top", "right"]].set_visible(False)
 
 
 def _draw_panel_a(subfig: SubFigure, work_rates: pd.DataFrame, characteristics: pd.DataFrame,
-                  get_power: pd.DataFrame, letter: str | None = "A", is_ramp_straight: bool = True) -> None:
+                  get_power: pd.DataFrame, letter: str | None = "A", ramp: str = LINEAR_RAMP) -> None:
+    if ramp == LINEAR_RAMP:
+        _draw_panel_a_linear_ramp(subfig, work_rates, characteristics, get_power, letter)
+        return
     axes = subfig.subplots(4, 2, sharex=True, sharey=True, gridspec_kw=PANEL_A_GRID)
     for col, (cohort, pid) in enumerate(EXAMPLE_PARTICIPANTS.items()):
         n = int((characteristics["cohort"] == cohort).sum())
@@ -210,13 +235,54 @@ def _draw_panel_a(subfig: SubFigure, work_rates: pd.DataFrame, characteristics: 
                 raise ValueError(f"{pid}_{protocol}: not in the cache")
             relative = relative_intensity(visit["wr"].to_numpy(), get_power.at[pid, "get_w"],
                                           characteristics.at[pid, "peak_power_w"])
-            if protocol == RAMP_PROTOCOL and is_ramp_straight:
+            if protocol == RAMP_PROTOCOL and ramp == STRAIGHT_RAMP:
                 relative = straight_ramp(visit["t_s"].to_numpy(), relative, visit["phase_code"].to_numpy())
             _profile_axes(axes[row, col], visit.assign(relative=relative), protocol, COHORT_COLORS[cohort],
                           is_band_labelled=(row == 0 and col == 0))
         axes[-1, col].set_xlabel("time (min)")
     if letter:
         subfig.text(0.005, 0.995, letter, weight="bold", size=PANEL_LABEL_SIZE_PT, va="top")
+
+
+def _draw_panel_a_linear_ramp(subfig: SubFigure, work_rates: pd.DataFrame, characteristics: pd.DataFrame,
+                              get_power: pd.DataFrame, letter: str | None) -> None:
+    """Panel A with the Ramp row on a watt-linear scale (0 W to peak, same ticks in both columns) and GET marked on
+    the ramp line itself; y shared per row so the Ramp row's ticks do not leak into the other rows."""
+    axes = subfig.subplots(4, 2, sharex=True, sharey="row", gridspec_kw=PANEL_A_GRID)
+    for col, (cohort, pid) in enumerate(EXAMPLE_PARTICIPANTS.items()):
+        n = int((characteristics["cohort"] == cohort).sum())
+        axes[0, col].text(0, 1.55, f"{COHORT_LABELS[cohort]} (n = {n}), participant {pid}",
+                          transform=axes[0, col].transAxes, weight="bold", size=TITLE_SIZE_PT)
+        get_w, peak_w = get_power.at[pid, "get_w"], characteristics.at[pid, "peak_power_w"]
+        for row, protocol in enumerate(PROTOCOLS[cohort]):
+            visit = work_rates[work_rates["visit_id"] == f"{pid}_{protocol}"].sort_values("t_s")
+            if visit.empty:
+                raise ValueError(f"{pid}_{protocol}: not in the cache")
+            color = COHORT_COLORS[cohort]
+            if protocol == RAMP_PROTOCOL:
+                relative, get_level = linear_intensity(visit["wr"].to_numpy(), get_w, peak_w)
+                _profile_axes(axes[row, col], visit.assign(relative=relative), protocol, color,
+                              is_band_labelled=(row == 0 and col == 0), get_level=None)
+                _mark_ramp_get(axes[row, col], visit, get_w, get_level, color)
+            else:
+                relative = relative_intensity(visit["wr"].to_numpy(), get_w, peak_w)
+                _profile_axes(axes[row, col], visit.assign(relative=relative), protocol, color,
+                              is_band_labelled=(row == 0 and col == 0))
+        axes[-1, col].set_xlabel("time (min)")
+    if letter:
+        subfig.text(0.005, 0.995, letter, weight="bold", size=PANEL_LABEL_SIZE_PT, va="top")
+
+
+def _mark_ramp_get(ax: Axes, visit: pd.DataFrame, get_w: float, get_level: float, color: str) -> None:
+    """A dot where the ramp's exercise phase first reaches GET power, labelled "GET" to its upper left."""
+    reached = visit[(visit["phase_code"] == EXERCISE) & (visit["wr"] >= get_w)]
+    if reached.empty:
+        raise ValueError(f"{visit['visit_id'].iloc[0]}: the ramp never reaches GET ({get_w} W)")
+    t_get = float(reached["t_s"].iloc[0])
+    ax.plot(t_get, get_level, "o", color=color, markersize=GET_MARKER_SIZE_PT, markeredgecolor=PAPER,
+            markeredgewidth=0.5, zorder=3)
+    ax.annotate("GET", xy=(t_get, get_level), xytext=GET_LABEL_OFFSET_PT, textcoords="offset points",
+                ha="right", va="bottom", color=INK_2)
 
 
 def _cell(ax: Axes, x: float, y: float, cohort: str, state: str, letter: str = "") -> None:
@@ -307,38 +373,42 @@ def _draw_panel_b(subfig: SubFigure, letter: str | None = "B") -> None:
         subfig.text(0.005, 0.995, letter, weight="bold", size=PANEL_LABEL_SIZE_PT, va="top")
 
 
-def _figure_name(name: str, is_ramp_straight: bool) -> str:
-    return name if is_ramp_straight else f"{name}{BENT_RAMP_SUFFIX}"
+def _figure_name(name: str, ramp: str) -> str:
+    if ramp not in RAMP_SUFFIXES:
+        raise ValueError(f"unknown ramp drawing {ramp!r}; expected one of {sorted(RAMP_SUFFIXES)}")
+    return f"{name}{RAMP_SUFFIXES[ramp]}"
 
 
 def write_study_design(out_dir: Path = PAPER_ROOT, runs_root: Path = RUNS_ROOT,
-                       is_ramp_straight: bool = True) -> tuple[Path, Path]:
-    """Figure → `<out_dir>/study_design.{pdf,png}`; `is_ramp_straight=False` → `study_design_v2` (ramp bends at
-    GET, as the piecewise scale draws it)."""
+                       ramp: str = LINEAR_RAMP) -> tuple[Path, Path]:
+    """Figure → `<out_dir>/study_design.{pdf,png}` (Ramp row watt-linear, GET as a dot on the line);
+    `ramp="straight"` → `study_design_v1`, `ramp="bent"` → `study_design_v2` (piecewise-scale ramp)."""
+    name = _figure_name(FIGURE_NAME, ramp)
     characteristics = read_characteristics()
     work_rates = example_work_rates(runs_root=runs_root)
     size = (mm_to_inch(DOUBLE_COLUMN_MM), mm_to_inch(PANEL_A_HEIGHT_MM + PANEL_B_HEIGHT_MM))
     with plt.rc_context(RC_PARAMS):
         fig = plt.figure(figsize=size)
         panel_a, panel_b = fig.subfigures(2, 1, height_ratios=(PANEL_A_HEIGHT_MM, PANEL_B_HEIGHT_MM))
-        _draw_panel_a(panel_a, work_rates, characteristics, read_get_power(), is_ramp_straight=is_ramp_straight)
+        _draw_panel_a(panel_a, work_rates, characteristics, read_get_power(), ramp=ramp)
         _draw_panel_b(panel_b)
-        paths = save(fig, _figure_name(FIGURE_NAME, is_ramp_straight), out_dir)
+        paths = save(fig, name, out_dir)
         plt.close(fig)
     return paths
 
 
 def write_study_design_profiles(out_dir: Path = PAPER_ROOT, runs_root: Path = RUNS_ROOT,
-                                is_ramp_straight: bool = True) -> tuple[Path, Path]:
+                                ramp: str = LINEAR_RAMP) -> tuple[Path, Path]:
     """Panel A alone (work-rate profiles), no panel letter → `<out_dir>/study_design_profiles.{pdf,png}`;
-    `is_ramp_straight=False` → `study_design_profiles_v2` (ramp bends at GET)."""
+    `ramp="straight"` / `"bent"` → `study_design_profiles_v1` / `_v2`."""
+    name = _figure_name(PROFILES_FIGURE_NAME, ramp)
     characteristics = read_characteristics()
     work_rates = example_work_rates(runs_root=runs_root)
     with plt.rc_context(RC_PARAMS):
         fig = plt.figure(figsize=(mm_to_inch(DOUBLE_COLUMN_MM), mm_to_inch(PANEL_A_HEIGHT_MM)))
         _draw_panel_a(fig.subfigures(1, 1), work_rates, characteristics, read_get_power(), letter=None,
-                      is_ramp_straight=is_ramp_straight)
-        paths = save(fig, _figure_name(PROFILES_FIGURE_NAME, is_ramp_straight), out_dir)
+                      ramp=ramp)
+        paths = save(fig, name, out_dir)
         plt.close(fig)
     return paths
 
